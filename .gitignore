@@ -1,0 +1,34 @@
+# Секреты
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+venv/
+.venv/
+
+# Тесты и отчёты
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+.ruff_cache/
+.scannerwork/
+zap-work/
+fuzz-work/
+.hypothesis/
+
+# Локальные базы и IDE
+*.db
+*.sqlite3
+.idea/
+.vscode/
+
+#выводы статического тестирования
+hotspots.json
+issues.json
+/.schemathesis/default/cache/entries.jsonl
+/.schemathesis/default/cache/crashes/d0a5037068b2/GET_api_v1_users_me_unsupported_method_9df37099.json
+/.schemathesis/default/cache/crashes/d0a5037068b2/manifest.json
+/.schemathesis/default/cache/manifest.json

@@ -1,0 +1,17 @@
+.git
+.github
+.env
+venv
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+.hypothesis
+.scannerwork
+htmlcov
+.coverage
+coverage.xml
+fuzz-work
+zap-work
+*.db

@@ -1,0 +1,58 @@
+FROM python:3.12-slim AS obfuscate
+
+ENV PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+WORKDIR /build
+
+RUN pip install pyarmor==9.3.1
+
+COPY app ./app
+RUN pyarmor gen -O /dist -r app
+
+
+FROM python:3.12-slim AS tests
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+WORKDIR /check
+
+COPY requirements.txt requirements-dev.txt requirements.lock ./
+RUN pip install --require-hashes -r requirements.lock \
+    && pip install -r requirements-dev.txt
+
+COPY --from=obfuscate /dist/ ./
+COPY tests ./tests
+COPY pyproject.toml ./
+
+# Тесты запускаются на обфусцированном коде: исходного пакета app в этом каталоге нет
+RUN pytest -q -p no:cacheprovider && touch /tests-passed
+
+
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+WORKDIR /app
+
+COPY requirements.lock .
+RUN pip install --require-hashes -r requirements.lock
+
+COPY --from=obfuscate /dist/ ./
+COPY alembic ./alembic
+COPY alembic.ini ./
+
+# Образ не собирается, если тесты на обфусцированном коде не прошли
+COPY --from=tests /tests-passed /etc/tests-passed
+
+RUN useradd --create-home --uid 1000 appuser && chown -R appuser:appuser /app
+USER appuser
+
+EXPOSE 8000
+
+CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]

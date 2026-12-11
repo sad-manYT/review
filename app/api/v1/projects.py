@@ -9,6 +9,7 @@ from app.schemas.common import Page
 from app.schemas.project import (
     MemberAdd,
     MemberRead,
+    OwnershipTransfer,
     ProjectCreate,
     ProjectRead,
     ProjectUpdate,
@@ -47,13 +48,17 @@ def get_project(project_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Proj
 def update_project(
     project_id: uuid.UUID, data: ProjectUpdate, user: CurrentUser, db: DbSession
 ) -> ProjectRead:
-    project, role = project_service.get_project_for_user(db, project_id, user, ProjectRole.OWNER)
+    project, role = project_service.get_project_for_user(
+        db, project_id, user, ProjectRole.OWNER, lock=True
+    )
     return ProjectRead.build(project_service.update_project(db, project, data), role)
 
 
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_project(project_id: uuid.UUID, user: CurrentUser, db: DbSession) -> None:
-    project, _ = project_service.get_project_for_user(db, project_id, user, ProjectRole.OWNER)
+    project, _ = project_service.get_project_for_user(
+        db, project_id, user, ProjectRole.OWNER, lock=True
+    )
     project_service.delete_project(db, project)
 
 
@@ -67,7 +72,9 @@ def list_members(project_id: uuid.UUID, user: CurrentUser, db: DbSession) -> lis
 def add_member(
     project_id: uuid.UUID, data: MemberAdd, user: CurrentUser, db: DbSession
 ) -> MemberRead:
-    project, _ = project_service.get_project_for_user(db, project_id, user, ProjectRole.OWNER)
+    project, _ = project_service.get_project_for_user(
+        db, project_id, user, ProjectRole.OWNER, lock=True
+    )
     return project_service.add_member(db, project, data)
 
 
@@ -75,5 +82,12 @@ def add_member(
 def remove_member(
     project_id: uuid.UUID, user_id: uuid.UUID, user: CurrentUser, db: DbSession
 ) -> None:
-    project, role = project_service.get_project_for_user(db, project_id, user)
-    project_service.remove_member(db, project, user, role, user_id)
+    project_service.remove_member(db, project_id, user, user_id)
+
+
+@router.post("/{project_id}/transfer-ownership")
+def transfer_ownership(
+    project_id: uuid.UUID, data: OwnershipTransfer, user: CurrentUser, db: DbSession
+) -> ProjectRead:
+    project = project_service.transfer_ownership(db, project_id, user, data.new_owner_id)
+    return ProjectRead.build(project, ProjectRole.EDITOR)

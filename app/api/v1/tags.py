@@ -14,15 +14,16 @@ from app.services import tag_service
 router = APIRouter(tags=["tags"])
 
 
-@router.get("/tags")
+@router.get("/projects/{project_id}/tags")
 def list_tags(
-    _: CurrentUser,
+    project_id: uuid.UUID,
+    user: CurrentUser,
     db: DbSession,
     search: Annotated[SearchText | None, Query()] = None,
     limit: Limit = 50,
     offset: Offset = 0,
 ) -> Page[TagRead]:
-    tags, total = tag_service.list_tags(db, search, limit, offset)
+    tags, total = tag_service.list_tags(db, user, project_id, search, limit, offset)
     return Page[TagRead](
         items=[TagRead.model_validate(tag) for tag in tags],
         total=total,
@@ -31,9 +32,11 @@ def list_tags(
     )
 
 
-@router.post("/tags", response_model=TagRead, status_code=status.HTTP_201_CREATED)
-def create_tag(data: TagCreate, _: CurrentUser, db: DbSession) -> Tag:
-    return tag_service.create_tag(db, data)
+@router.post(
+    "/projects/{project_id}/tags", response_model=TagRead, status_code=status.HTTP_201_CREATED
+)
+def create_tag(project_id: uuid.UUID, data: TagCreate, user: CurrentUser, db: DbSession) -> Tag:
+    return tag_service.create_tag(db, user, project_id, data)
 
 
 @router.post("/tasks/{task_id}/tags", response_model=TaskRead)
@@ -46,3 +49,8 @@ def remove_tag_from_task(
     task_id: uuid.UUID, tag_id: uuid.UUID, user: CurrentUser, db: DbSession
 ) -> None:
     tag_service.remove_tag_from_task(db, user, task_id, tag_id)
+
+
+@router.delete("/projects/{project_id}/tags/{tag_id}", status_code=204)
+def delete_tag(project_id: uuid.UUID, tag_id: uuid.UUID, user: CurrentUser, db: DbSession) -> None:
+    tag_service.delete_tag(db, user, project_id, tag_id)

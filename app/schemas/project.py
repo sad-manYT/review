@@ -55,3 +55,7 @@ class MemberRead(BaseModel):
     user_id: uuid.UUID
     username: str
     role: ProjectRole
+
+
+class OwnershipTransfer(StrictModel):
+    new_owner_id: uuid.UUID

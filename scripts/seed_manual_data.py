@@ -60,7 +60,7 @@ def main(argv: list[str] | None = None) -> int:
             "/auth/register",
             body={"email": email, "username": name, "password": args.password},
         )
-        if status not in {201, 409}:
+        if status not in {202}:
             raise SystemExit(f"Не удалось зарегистрировать {name}: код {status}")
         login = api.expect(
             200, "POST", "/auth/login", body={"email": email, "password": args.password}

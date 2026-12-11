@@ -33,7 +33,7 @@ def auth_header(token: str) -> dict[str, str]:
 def create_user(client: TestClient, name: str) -> dict[str, str]:
     email = f"{name}@example.com"
     response = register(client, email=email, username=name)
-    assert response.status_code == 201, response.text
+    assert response.status_code == 202, response.text
     return login(client, email=email)
 
 

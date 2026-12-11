@@ -4,28 +4,27 @@ from tests.utils import API, auth_header, login, register
 def test_register_returns_user_without_password(client):
     response = register(client)
 
-    assert response.status_code == 201
-    body = response.json()
-    assert body["email"] == "user@example.com"
-    assert body["role"] == "user"
-    assert "password" not in body
-    assert "password_hash" not in body
+    assert response.status_code == 202
+    assert response.json() == {"detail": "Запрос регистрации обработан"}
+    assert login(client)["access_token"]
 
 
-def test_register_duplicate_email_returns_conflict(client):
+def test_register_duplicate_email_returns_generic_response(client):
     register(client)
 
     response = register(client, email="USER@example.com", username="other")
 
-    assert response.status_code == 409
+    assert response.status_code == 202
+    assert response.json() == {"detail": "Запрос регистрации обработан"}
 
 
-def test_register_duplicate_username_returns_conflict(client):
+def test_register_duplicate_username_returns_generic_response(client):
     register(client)
 
     response = register(client, email="other@example.com")
 
-    assert response.status_code == 409
+    assert response.status_code == 202
+    assert response.json() == {"detail": "Запрос регистрации обработан"}
 
 
 def test_register_rejects_weak_password(client):
@@ -153,3 +152,17 @@ def test_refresh_token_cannot_be_used_as_access_token(client, user_tokens):
     )
 
     assert response.status_code == 401
+
+
+def test_login_rate_limit(client):
+    for _ in range(5):
+        response = client.post(
+            f"{API}/auth/login", json={"email": "unknown@example.com", "password": "Wrong123"}
+        )
+        assert response.status_code == 401
+    assert (
+        client.post(
+            f"{API}/auth/login", json={"email": "unknown@example.com", "password": "Wrong123"}
+        ).status_code
+        == 429
+    )

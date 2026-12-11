@@ -39,8 +39,15 @@ def get_project_for_user(
     project_id: uuid.UUID,
     user: User,
     required_role: ProjectRole = ProjectRole.VIEWER,
+    *,
+    lock: bool = False,
 ) -> tuple[Project, ProjectRole]:
-    project = db.get(Project, project_id)
+    project = db.get(
+        Project,
+        project_id,
+        populate_existing=lock,
+        with_for_update={"key_share": True} if lock else None,
+    )
     membership = get_membership(db, project_id, user.id) if project else None
     if project is None or membership is None:
         raise NotFoundError("Проект не найден")
@@ -50,6 +57,11 @@ def get_project_for_user(
 
 
 def create_project(db: Session, user: User, data: ProjectCreate) -> Project:
+    active = db.scalar(
+        select(User.is_active).where(User.id == user.id).with_for_update(key_share=True)
+    )
+    if not active:
+        raise PermissionDeniedError("Учётная запись неактивна")
     project = Project(owner_id=user.id, **data.model_dump())
     db.add(project)
     db.flush()
@@ -101,7 +113,9 @@ def list_members(db: Session, project: Project) -> list[MemberRead]:
 
 
 def add_member(db: Session, project: Project, data: MemberAdd) -> MemberRead:
-    user = db.scalar(select(User).where(User.username == data.username, User.is_active.is_(True)))
+    user = db.scalar(
+        select(User).where(func.lower(User.username) == data.username, User.is_active.is_(True))
+    )
     if user is None:
         raise NotFoundError("Пользователь не найден")
     if get_membership(db, project.id, user.id) is not None:
@@ -117,9 +131,8 @@ def add_member(db: Session, project: Project, data: MemberAdd) -> MemberRead:
     return MemberRead(user_id=user.id, username=user.username, role=role)
 
 
-def remove_member(
-    db: Session, project: Project, actor: User, actor_role: ProjectRole, user_id: uuid.UUID
-) -> None:
+def remove_member(db: Session, project_id: uuid.UUID, actor: User, user_id: uuid.UUID) -> None:
+    project, actor_role = get_project_for_user(db, project_id, actor, lock=True)
     if actor_role != ProjectRole.OWNER and actor.id != user_id:
         raise PermissionDeniedError("Удалять участников может только владелец проекта")
 
@@ -136,3 +149,28 @@ def remove_member(
     )
     db.delete(membership)
     db.commit()
+
+
+def transfer_ownership(
+    db: Session, project_id: uuid.UUID, actor: User, new_owner_id: uuid.UUID
+) -> Project:
+    active = db.scalar(
+        select(User.is_active).where(User.id == new_owner_id).with_for_update(key_share=True)
+    )
+    project = db.get(
+        Project, project_id, populate_existing=True, with_for_update={"key_share": True}
+    )
+    if project is None or project.owner_id != actor.id:
+        raise PermissionDeniedError("Только владелец может передать проект")
+    if new_owner_id == actor.id:
+        raise BadRequestError("Укажите другого участника")
+    member = get_membership(db, project_id, new_owner_id)
+    if not active or member is None:
+        raise BadRequestError("Новый владелец должен быть активным участником")
+    old = get_membership(db, project_id, actor.id)
+    if old is not None:
+        old.role = ProjectRole.EDITOR
+    member.role = ProjectRole.OWNER
+    project.owner_id = new_owner_id
+    db.commit()
+    return project

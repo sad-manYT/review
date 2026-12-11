@@ -38,7 +38,7 @@ def _ensure_name_is_free(db: Session, project_id: uuid.UUID, name: str) -> None:
     exists = db.scalar(
         select(Category.id).where(
             Category.project_id == project_id,
-            func.lower(Category.name) == name.lower(),
+            func.lower(Category.name) == func.lower(name),
         )
     )
     if exists:
@@ -63,7 +63,7 @@ def list_categories(db: Session, user: User, project_id: uuid.UUID) -> list[Cate
 
 
 def create_category(db: Session, user: User, data: CategoryCreate) -> Category:
-    get_project_for_user(db, data.project_id, user, ProjectRole.EDITOR)
+    get_project_for_user(db, data.project_id, user, ProjectRole.EDITOR, lock=True)
     count = db.scalar(
         select(func.count()).select_from(Category).where(Category.project_id == data.project_id)
     )

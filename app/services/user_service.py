@@ -6,20 +6,26 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.core.security import hash_password, verify_password
-from app.models import User
+from app.models import Project, User
 from app.models.enums import UserRole
 from app.schemas.user import PasswordChange, UserUpdate
-from app.services.auth_service import revoke_all_user_tokens
+from app.services.auth_service import lock_user, revoke_all_user_tokens
 
 
 def update_profile(db: Session, user: User, data: UserUpdate) -> User:
     changes = data.model_dump(exclude_none=True)
 
     if "email" in changes and changes["email"] != user.email:
-        if db.scalar(select(User.id).where(User.email == changes["email"])):
+        if db.scalar(
+            select(User.id).where(func.lower(User.email) == changes["email"], User.id != user.id)
+        ):
             raise ConflictError("Этот email уже используется")
     if "username" in changes and changes["username"] != user.username:
-        if db.scalar(select(User.id).where(User.username == changes["username"])):
+        if db.scalar(
+            select(User.id).where(
+                func.lower(User.username) == changes["username"], User.id != user.id
+            )
+        ):
             raise ConflictError("Это имя пользователя уже занято")
 
     for field, value in changes.items():
@@ -34,6 +40,7 @@ def update_profile(db: Session, user: User, data: UserUpdate) -> User:
 
 
 def change_password(db: Session, user: User, data: PasswordChange) -> None:
+    lock_user(db, user.id)
     if not verify_password(data.current_password, user.password_hash):
         raise BadRequestError("Текущий пароль указан неверно")
     if data.current_password == data.new_password:
@@ -70,7 +77,11 @@ def set_role(db: Session, admin: User, user_id: uuid.UUID, role: UserRole) -> Us
 def deactivate_user(db: Session, admin: User, user_id: uuid.UUID) -> None:
     if user_id == admin.id:
         raise BadRequestError("Нельзя деактивировать собственную учётную запись")
-    user = get_user_or_404(db, user_id)
+    user = lock_user(db, user_id)
+    if user is None:
+        raise NotFoundError()
+    if db.scalar(select(Project.id).where(Project.owner_id == user_id).limit(1)):
+        raise ConflictError("Сначала передайте владение проектами")
     user.is_active = False
     revoke_all_user_tokens(db, user.id)
     db.commit()

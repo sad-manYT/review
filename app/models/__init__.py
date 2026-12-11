@@ -1,4 +1,5 @@
 from app.db.base import Base
+from app.models.auth_limit import AuthLimit
 from app.models.category import Category
 from app.models.comment import Comment
 from app.models.project import Project, ProjectMember
@@ -9,6 +10,7 @@ from app.models.user import User
 
 __all__ = [
     "Base",
+    "AuthLimit",
     "Category",
     "Comment",
     "Project",

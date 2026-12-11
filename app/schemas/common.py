@@ -18,7 +18,7 @@ def _check_password_strength(value: str) -> str:
 
 
 Email = Annotated[EmailStr, AfterValidator(str.lower)]
-Username = Annotated[str, Field(pattern=r"^[A-Za-z0-9_]{3,50}$")]
+Username = Annotated[str, Field(pattern=r"^[A-Za-z0-9_]{3,50}$"), AfterValidator(str.lower)]
 Password = Annotated[
     str, Field(min_length=8, max_length=72), AfterValidator(_check_password_strength)
 ]

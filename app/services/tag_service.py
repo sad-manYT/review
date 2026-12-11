@@ -8,14 +8,18 @@ from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.models import Tag, Task, User
 from app.models.enums import ProjectRole
 from app.schemas.tag import TagCreate
+from app.services.project_service import get_project_for_user
 from app.services.task_service import get_task_for_user
 
 MAX_TAGS_PER_TASK = 10
 TAG_EXISTS_MESSAGE = "Такой тег уже существует"
 
 
-def list_tags(db: Session, search: str | None, limit: int, offset: int) -> tuple[list[Tag], int]:
-    statement = select(Tag)
+def list_tags(
+    db: Session, user: User, project_id: uuid.UUID, search: str | None, limit: int, offset: int
+) -> tuple[list[Tag], int]:
+    get_project_for_user(db, project_id, user)
+    statement = select(Tag).where(Tag.project_id == project_id)
     if search is not None:
         statement = statement.where(Tag.name.icontains(search, autoescape=True))
     total = db.scalar(select(func.count()).select_from(statement.subquery())) or 0
@@ -23,11 +27,12 @@ def list_tags(db: Session, search: str | None, limit: int, offset: int) -> tuple
     return list(tags), total
 
 
-def create_tag(db: Session, data: TagCreate) -> Tag:
-    if db.scalar(select(Tag.id).where(Tag.name == data.name)):
+def create_tag(db: Session, user: User, project_id: uuid.UUID, data: TagCreate) -> Tag:
+    get_project_for_user(db, project_id, user, ProjectRole.EDITOR)
+    if db.scalar(select(Tag.id).where(Tag.name == data.name, Tag.project_id == project_id)):
         raise ConflictError(TAG_EXISTS_MESSAGE)
 
-    tag = Tag(name=data.name)
+    tag = Tag(name=data.name, project_id=project_id)
     db.add(tag)
     try:
         db.commit()
@@ -41,7 +46,7 @@ def create_tag(db: Session, data: TagCreate) -> Tag:
 def add_tag_to_task(db: Session, user: User, task_id: uuid.UUID, tag_id: uuid.UUID) -> Task:
     task, _ = get_task_for_user(db, task_id, user, ProjectRole.EDITOR)
     tag = db.get(Tag, tag_id)
-    if tag is None:
+    if tag is None or tag.project_id != task.project_id:
         raise NotFoundError("Тег не найден")
     if tag in task.tags:
         raise ConflictError("Этот тег уже добавлен к задаче")
@@ -61,4 +66,13 @@ def remove_tag_from_task(db: Session, user: User, task_id: uuid.UUID, tag_id: uu
         raise NotFoundError("Тег не привязан к задаче")
 
     task.tags.remove(tag)
+    db.commit()
+
+
+def delete_tag(db: Session, user: User, project_id: uuid.UUID, tag_id: uuid.UUID) -> None:
+    get_project_for_user(db, project_id, user, ProjectRole.EDITOR)
+    tag = db.get(Tag, tag_id)
+    if tag is None or tag.project_id != project_id:
+        raise NotFoundError("Тег не найден")
+    db.delete(tag)
     db.commit()

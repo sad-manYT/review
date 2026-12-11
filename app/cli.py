@@ -1,21 +1,23 @@
 import argparse
 import getpass
 import sys
+import time
+from datetime import UTC, datetime
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.core.security import hash_password
 from app.db.session import SessionLocal
-from app.models import User
+from app.models import AuthLimit, RefreshToken, User
 from app.models.enums import UserRole
 from app.schemas.auth import RegisterRequest
 
 
 def create_admin(email: str, username: str) -> int:
     with SessionLocal() as db:
-        existing = db.scalar(select(User).where(User.email == email.lower()))
+        existing = db.scalar(select(User).where(func.lower(User.email) == email.lower()))
         if existing is not None:
             existing.role = UserRole.ADMIN
             db.commit()
@@ -55,7 +57,14 @@ def main(argv: list[str] | None = None) -> int:
     admin_parser.add_argument("--email", required=True)
     admin_parser.add_argument("--username", required=True)
 
+    commands.add_parser("cleanup-auth", help="Удалить просроченные токены и счётчики")
     args = parser.parse_args(argv)
+    if args.command == "cleanup-auth":
+        with SessionLocal() as db:
+            db.execute(delete(RefreshToken).where(RefreshToken.expires_at <= datetime.now(UTC)))
+            db.execute(delete(AuthLimit).where(AuthLimit.window < int(time.time()) - 900))
+            db.commit()
+        return 0
     if args.command == "create-admin":
         return create_admin(args.email, args.username)
     return 1

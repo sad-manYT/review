@@ -1,6 +1,6 @@
 import uuid
 
-from tests.utils import API, auth_header, login, register
+from tests.utils import API, DEFAULT_PASSWORD, auth_header, login, register
 
 
 def get_me(client, tokens):
@@ -185,3 +185,36 @@ def test_admin_cannot_deactivate_self(client, admin_tokens):
     )
 
     assert response.status_code == 400
+
+
+def test_profile_email_conflict_is_case_insensitive(client, user_tokens):
+    assert register(client, email="other@example.com", username="other").status_code == 202
+    response = client.patch(
+        f"{API}/users/me",
+        headers=auth_header(user_tokens["access_token"]),
+        json={"email": "OTHER@Example.com"},
+    )
+    assert response.status_code == 409
+    assert get_me(client, user_tokens).json()["email"] == "user@example.com"
+
+
+def test_reusing_current_password_does_not_invalidate_session(client, user_tokens):
+    response = client.put(
+        f"{API}/users/me/password",
+        headers=auth_header(user_tokens["access_token"]),
+        json={"current_password": DEFAULT_PASSWORD, "new_password": DEFAULT_PASSWORD},
+    )
+    assert response.status_code == 400
+    assert (
+        client.post(
+            f"{API}/auth/refresh", json={"refresh_token": user_tokens["refresh_token"]}
+        ).status_code
+        == 200
+    )
+
+
+def test_admin_cannot_deactivate_missing_user(client, admin_tokens):
+    response = client.delete(
+        f"{API}/users/{uuid.uuid4()}", headers=auth_header(admin_tokens["access_token"])
+    )
+    assert response.status_code == 404

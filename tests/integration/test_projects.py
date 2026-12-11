@@ -20,6 +20,77 @@ def project(client, owner):
     return create_project(client, owner)
 
 
+def test_transfer_ownership_updates_roles_and_allows_deactivation(
+    client, owner, project, admin_tokens
+):
+    successor = create_user(client, "successor")
+    member = add_member(client, owner, project["id"], "successor", "viewer")
+    assert member.status_code == 201
+    successor_id = member.json()["user_id"]
+    path = f"{API}/projects/{project['id']}"
+    owner_headers = auth_header(owner["access_token"])
+    successor_headers = auth_header(successor["access_token"])
+    admin_headers = auth_header(admin_tokens["access_token"])
+    deactivate = f"{API}/users/{project['owner_id']}"
+
+    assert client.delete(deactivate, headers=admin_headers).status_code == 409
+    response = client.post(
+        f"{path}/transfer-ownership", json={"new_owner_id": successor_id}, headers=owner_headers
+    )
+    assert response.status_code == 200
+    assert response.json()["owner_id"] == successor_id
+    assert response.json()["my_role"] == "editor"
+    assert client.patch(path, json={"title": "Denied"}, headers=owner_headers).status_code == 403
+    assert (
+        client.patch(path, json={"title": "Transferred"}, headers=successor_headers).status_code
+        == 200
+    )
+    assert client.delete(deactivate, headers=admin_headers).status_code == 204
+    assert client.get(path, headers=successor_headers).json()["my_role"] == "owner"
+
+
+def test_only_owner_can_transfer_project(client, owner, project):
+    editor = create_user(client, "editor")
+    member = add_member(client, owner, project["id"], "editor", "editor")
+    assert member.status_code == 201
+    path = f"{API}/projects/{project['id']}"
+    response = client.post(
+        f"{path}/transfer-ownership",
+        json={"new_owner_id": member.json()["user_id"]},
+        headers=auth_header(editor["access_token"]),
+    )
+    assert response.status_code == 403
+    assert (
+        client.get(path, headers=auth_header(owner["access_token"])).json()["owner_id"]
+        == (project["owner_id"])
+    )
+
+
+@pytest.mark.parametrize("target", ["self", "nonmember", "inactive"])
+def test_owner_cannot_transfer_to_ineligible_user(client, owner, project, admin_tokens, target):
+    new_owner_id = project["owner_id"]
+    if target != "self":
+        candidate = create_user(client, "candidate")
+        candidate_headers = auth_header(candidate["access_token"])
+        new_owner_id = client.get(f"{API}/users/me", headers=candidate_headers).json()["id"]
+    if target == "inactive":
+        assert add_member(client, owner, project["id"], "candidate", "editor").status_code == 201
+        assert (
+            client.delete(
+                f"{API}/users/{new_owner_id}", headers=auth_header(admin_tokens["access_token"])
+            ).status_code
+            == 204
+        )
+
+    path = f"{API}/projects/{project['id']}"
+    headers = auth_header(owner["access_token"])
+    response = client.post(
+        f"{path}/transfer-ownership", json={"new_owner_id": new_owner_id}, headers=headers
+    )
+    assert response.status_code == 400
+    assert client.get(path, headers=headers).json()["owner_id"] == project["owner_id"]
+
+
 def test_create_project_makes_creator_owner(client, owner):
     response = client.post(
         f"{API}/projects",

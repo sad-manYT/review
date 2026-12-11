@@ -203,3 +203,40 @@ def test_viewer_cannot_create_tag(client, owner, project):
     viewer = create_user(client, "viewer")
     add_member(client, owner, project["id"], "viewer", "viewer")
     assert create_tag(client, viewer, project, "срочно").status_code == 403
+
+
+def test_delete_project_tag_unlinks_tasks_and_preserves_same_name_in_other_project(
+    client, owner, project, task
+):
+    other = create_project(client, owner, "Other project")
+    tag = create_tag(client, owner, project, "shared")
+    other_tag = create_tag(client, owner, other, "shared")
+    assert tag.status_code == other_tag.status_code == 201
+    tag_id = tag.json()["id"]
+    headers = auth_header(owner["access_token"])
+    assert attach(client, owner, task["id"], tag_id).status_code == 200
+
+    assert (
+        client.delete(f"{API}/projects/{other['id']}/tags/{tag_id}", headers=headers).status_code
+        == 404
+    )
+    assert (
+        client.delete(f"{API}/projects/{project['id']}/tags/{tag_id}", headers=headers).status_code
+        == 204
+    )
+    saved_task = client.get(f"{API}/tasks/{task['id']}", headers=headers)
+    assert saved_task.status_code == 200
+    assert saved_task.json()["tags"] == []
+    other_tags = client.get(f"{API}/projects/{other['id']}/tags", headers=headers).json()["items"]
+    assert [item["id"] for item in other_tags] == [other_tag.json()["id"]]
+
+
+def test_viewer_cannot_delete_project_tag(client, owner, project):
+    viewer = create_user(client, "viewer")
+    assert add_member(client, owner, project["id"], "viewer", "viewer").status_code == 201
+    tag_id = create_tag(client, owner, project, "shared").json()["id"]
+    response = client.delete(
+        f"{API}/projects/{project['id']}/tags/{tag_id}",
+        headers=auth_header(viewer["access_token"]),
+    )
+    assert response.status_code == 403

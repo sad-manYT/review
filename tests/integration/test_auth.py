@@ -1,3 +1,8 @@
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import select
+
+from app.models import RefreshToken
 from tests.utils import API, auth_header, login, register
 
 
@@ -165,4 +170,34 @@ def test_login_rate_limit(client):
             f"{API}/auth/login", json={"email": "unknown@example.com", "password": "Wrong123"}
         ).status_code
         == 429
+    )
+
+
+def test_refresh_rejects_token_expired_in_database(client, user_tokens, db_session):
+    stored = db_session.scalars(select(RefreshToken)).one()
+    stored.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    db_session.commit()
+
+    response = client.post(
+        f"{API}/auth/refresh", json={"refresh_token": user_tokens["refresh_token"]}
+    )
+    assert response.status_code == 401
+    assert db_session.scalars(select(RefreshToken.id)).all() == [stored.id]
+
+
+def test_refresh_rejects_tokens_after_deactivation(client, user_tokens, admin_tokens):
+    who = client.get(f"{API}/users/me", headers=auth_header(user_tokens["access_token"])).json()[
+        "id"
+    ]
+    assert (
+        client.delete(
+            f"{API}/users/{who}", headers=auth_header(admin_tokens["access_token"])
+        ).status_code
+        == 204
+    )
+    assert (
+        client.post(
+            f"{API}/auth/refresh", json={"refresh_token": user_tokens["refresh_token"]}
+        ).status_code
+        == 401
     )
